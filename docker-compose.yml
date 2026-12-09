@@ -1,32 +1,45 @@
-version: '3.8'
 services:
   app:
-    image: mcr.microsoft.com/devcontainers/typescript-node:0-18     
+    # Node 22 keeps the container aligned with NestJS 11, which requires Node >= 20.11.
+    image: mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm
+    working_dir: /workspaces/nestjs-interview
+    # Keep the container alive so `docker compose up` and the devcontainer can attach to it.
+    command: sleep infinity
     volumes:
-      - .:/workspaces/nestjs-interview
+      - .:/workspaces/nestjs-interview:cached
     ports:
       - "3000:3000"
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_DATABASE=nestjs_db
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_DATABASE: nestjs_db
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
     networks:
       - nestjs-network
 
   postgres:
-    image: postgres:latest
+    # PostgreSQL 18+ changed its data directory layout and rejects the classic volume mount.
+    image: postgres:16-alpine
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=nestjs_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: nestjs_db
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nestjs_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
     networks:
       - nestjs-network
 
