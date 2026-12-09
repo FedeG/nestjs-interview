@@ -1,0 +1,148 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { CreateTodoItemDto } from './dtos/create-todo_item';
+import { ReplaceTodoItemDto } from './dtos/replace-todo_item';
+import { TodoItem as TodoItemResponse } from '../interfaces/todo_item.interface';
+import { TodoItem } from './todo_item.entity';
+import { TodoList } from '../todo_lists/todo_list.entity';
+
+@Injectable()
+export class TodoItemsService {
+  constructor(
+    @InjectRepository(TodoItem)
+    private readonly todoItemRepository: Repository<TodoItem>,
+    @InjectRepository(TodoList)
+    private readonly todoListRepository: Repository<TodoList>,
+  ) {}
+
+  async all(todoListId: number): Promise<TodoItemResponse[]> {
+    await this.getListOrFail(todoListId);
+
+    const items = await this.todoItemRepository.find({
+      where: { list: { id: todoListId } },
+      relations: ['list'],
+    });
+
+    return items.map((item) => this.toResponse(item));
+  }
+
+  async create(
+    todoListId: number,
+    dto: CreateTodoItemDto,
+  ): Promise<TodoItemResponse> {
+    this.validate(dto);
+
+    const list = await this.getListOrFail(todoListId);
+    const item = this.todoItemRepository.create({
+      name: dto.name,
+      description: dto.description,
+      isCompleted: dto.isCompleted ?? false,
+      list,
+    });
+
+    const saved = await this.todoItemRepository.save(item);
+
+    return this.toResponse(saved);
+  }
+
+  async show(todoListId: number, itemId: number): Promise<TodoItemResponse> {
+    const item = await this.getItemOrFail(todoListId, itemId);
+
+    return this.toResponse(item);
+  }
+
+  async replace(
+    todoListId: number,
+    itemId: number,
+    dto: ReplaceTodoItemDto,
+  ): Promise<TodoItemResponse> {
+    this.validateReplace(dto);
+
+    const item = await this.getItemOrFail(todoListId, itemId);
+
+    item.name = dto.name;
+    item.description = dto.description;
+    item.isCompleted = dto.isCompleted;
+
+    const saved = await this.todoItemRepository.save(item);
+
+    return this.toResponse(saved);
+  }
+
+  async delete(todoListId: number, itemId: number): Promise<void> {
+    const item = await this.getItemOrFail(todoListId, itemId);
+
+    await this.todoItemRepository.delete(item.id);
+  }
+
+  private async getItemOrFail(
+    todoListId: number,
+    itemId: number,
+  ): Promise<TodoItem> {
+    // Scoping the lookup by both ids keeps cross-list items invisible: an item
+    // that belongs to another list is indistinguishable from a missing one.
+    const item = await this.todoItemRepository.findOne({
+      where: { id: itemId, list: { id: todoListId } },
+      relations: ['list'],
+    });
+
+    if (!item) {
+      throw new NotFoundException(
+        `Todo item ${itemId} not found in todo list ${todoListId}`,
+      );
+    }
+
+    return item;
+  }
+
+  private async getListOrFail(todoListId: number): Promise<TodoList> {
+    const list = await this.todoListRepository.findOneBy({ id: todoListId });
+
+    if (!list) {
+      throw new NotFoundException(`Todo list ${todoListId} not found`);
+    }
+
+    return list;
+  }
+
+  private validate(dto: CreateTodoItemDto): void {
+    if (typeof dto?.name !== 'string') {
+      throw new BadRequestException('name is required and must be a string');
+    }
+
+    if (typeof dto?.description !== 'string') {
+      throw new BadRequestException(
+        'description is required and must be a string',
+      );
+    }
+
+    if (dto.isCompleted !== undefined && typeof dto.isCompleted !== 'boolean') {
+      throw new BadRequestException('isCompleted must be a boolean');
+    }
+  }
+
+  private validateReplace(dto: ReplaceTodoItemDto): void {
+    this.validate(dto);
+
+    if (typeof dto.isCompleted !== 'boolean') {
+      throw new BadRequestException(
+        'isCompleted is required and must be a boolean',
+      );
+    }
+  }
+
+  private toResponse(item: TodoItem): TodoItemResponse {
+    return {
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      isCompleted: item.isCompleted,
+      listId: item.list.id,
+    };
+  }
+}
