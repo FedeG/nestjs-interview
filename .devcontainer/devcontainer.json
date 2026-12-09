@@ -4,7 +4,7 @@
 	"service": "app",
 	// The root compose file mounts the repository at /workspaces/nestjs-interview.
 	"workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
-	"remoteUser": "node",
+	"remoteUser": "root",
 	"features": {
 		"ghcr.io/devcontainers-extra/features/nestjs-cli:2": {}
 	},
