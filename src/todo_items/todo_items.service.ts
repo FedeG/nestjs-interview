@@ -2,14 +2,19 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Job, Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { CreateTodoItemDto } from './dtos/create-todo_item';
 import { ReplaceTodoItemDto } from './dtos/replace-todo_item';
+import { CompleteAllJobResponse } from '../interfaces/complete_all_job.interface';
 import { TodoItem as TodoItemResponse } from '../interfaces/todo_item.interface';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
+import { TODO_ITEMS_QUEUE } from './todo_items.queue';
 
 @Injectable()
 export class TodoItemsService {
@@ -18,6 +23,8 @@ export class TodoItemsService {
     private readonly todoItemRepository: Repository<TodoItem>,
     @InjectRepository(TodoList)
     private readonly todoListRepository: Repository<TodoList>,
+    @InjectQueue(TODO_ITEMS_QUEUE)
+    private readonly todoItemsQueue: Queue,
   ) {}
 
   async all(todoListId: number): Promise<TodoItemResponse[]> {
@@ -78,6 +85,34 @@ export class TodoItemsService {
     const item = await this.getItemOrFail(todoListId, itemId);
 
     await this.todoItemRepository.delete(item.id);
+  }
+
+  async enqueueCompleteAll(
+    todoListId: number,
+  ): Promise<CompleteAllJobResponse> {
+    // Verify the list before touching Redis so an unknown list stays a 404
+    // instead of surfacing as a queue failure.
+    await this.getListOrFail(todoListId);
+
+    let job: Job;
+
+    try {
+      job = await this.todoItemsQueue.add('complete-all', { todoListId });
+    } catch {
+      // Never leak Redis internals: the client only needs to know the queue
+      // could not accept the job, so it can retry later.
+      throw new ServiceUnavailableException(
+        'Complete-all queue is unavailable',
+      );
+    }
+
+    if (job.id === undefined) {
+      throw new ServiceUnavailableException(
+        'Complete-all queue is unavailable',
+      );
+    }
+
+    return { jobId: String(job.id), todoListId, status: 'queued' };
   }
 
   private async getItemOrFail(

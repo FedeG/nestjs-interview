@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Server } from 'http';
 import * as request from 'supertest';
@@ -7,11 +8,13 @@ import { TodoItemsController } from './todo_items.controller';
 import { TodoItemsService } from './todo_items.service';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
+import { TODO_ITEMS_QUEUE } from './todo_items.queue';
 
 describe('TodoItemsController', () => {
   let app: INestApplication;
   let todoItemRepositoryMock: jest.Mocked<Record<string, jest.Mock>>;
   let todoListRepositoryMock: jest.Mocked<Record<string, jest.Mock>>;
+  let todoItemsQueueMock: { add: jest.Mock };
 
   const itemsPath = (todoListId: number | string) =>
     `/api/todolists/${todoListId}/items`;
@@ -36,6 +39,9 @@ describe('TodoItemsController', () => {
       save: jest.fn(),
       delete: jest.fn(),
     };
+    todoItemsQueueMock = {
+      add: jest.fn(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [TodoItemsController],
@@ -48,6 +54,10 @@ describe('TodoItemsController', () => {
         {
           provide: getRepositoryToken(TodoList),
           useValue: todoListRepositoryMock,
+        },
+        {
+          provide: getQueueToken(TODO_ITEMS_QUEUE),
+          useValue: todoItemsQueueMock,
         },
       ],
     }).compile();
@@ -230,6 +240,91 @@ describe('TodoItemsController', () => {
         .expect(400);
 
       expect(todoItemRepositoryMock.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/todolists/:todoListId/items/complete-all', () => {
+    it('enqueues the job and returns 202 with the queued job identity', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue({
+        id: 7,
+        name: 'Groceries',
+      });
+      todoItemsQueueMock.add.mockResolvedValue({ id: '42' });
+
+      const response = await request(httpServer())
+        .post(`${itemsPath(7)}/complete-all`)
+        .expect(202);
+
+      expect(response.body).toEqual({
+        jobId: '42',
+        todoListId: 7,
+        status: 'queued',
+      });
+      expect(todoItemsQueueMock.add).toHaveBeenCalledTimes(1);
+      expect(todoItemsQueueMock.add).toHaveBeenCalledWith('complete-all', {
+        todoListId: 7,
+      });
+      expect(todoItemRepositoryMock.update).not.toHaveBeenCalled();
+      expect(todoItemRepositoryMock.save).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 and does not enqueue when the list does not exist', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue(null);
+
+      await request(httpServer())
+        .post(`${itemsPath(99)}/complete-all`)
+        .expect(404);
+
+      expect(todoItemsQueueMock.add).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 for a malformed todoListId and does not enqueue', async () => {
+      await request(httpServer())
+        .post(`${itemsPath('abc')}/complete-all`)
+        .expect(400);
+
+      expect(todoListRepositoryMock.findOneBy).not.toHaveBeenCalled();
+      expect(todoItemsQueueMock.add).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 without leaking queue internals when enqueueing fails', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue({
+        id: 7,
+        name: 'Groceries',
+      });
+      todoItemsQueueMock.add.mockRejectedValue(
+        new Error('connect ECONNREFUSED 127.0.0.1:6379'),
+      );
+
+      const response = await request(httpServer())
+        .post(`${itemsPath(7)}/complete-all`)
+        .expect(503);
+
+      expect(response.body).toEqual({
+        message: 'Complete-all queue is unavailable',
+        error: 'Service Unavailable',
+        statusCode: 503,
+      });
+      expect(todoItemRepositoryMock.update).not.toHaveBeenCalled();
+      expect(todoItemRepositoryMock.save).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 when the enqueued job has no id', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue({
+        id: 7,
+        name: 'Groceries',
+      });
+      todoItemsQueueMock.add.mockResolvedValue({ id: undefined });
+
+      const response = await request(httpServer())
+        .post(`${itemsPath(7)}/complete-all`)
+        .expect(503);
+
+      expect(response.body).toEqual({
+        message: 'Complete-all queue is unavailable',
+        error: 'Service Unavailable',
+        statusCode: 503,
+      });
     });
   });
 

@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -10,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { CreateTodoItemDto } from './dtos/create-todo_item';
 import { ReplaceTodoItemDto } from './dtos/replace-todo_item';
+import { CompleteAllJobResponse } from '../interfaces/complete_all_job.interface';
 import { TodoItem } from '../interfaces/todo_item.interface';
 import { TodoItemsService } from './todo_items.service';
 
@@ -38,6 +40,14 @@ export class TodoItemsController {
     @Body() dto: CreateTodoItemDto,
   ): Promise<TodoItem> {
     return this.todoItemsService.create(todoListId, dto);
+  }
+
+  @Post('/complete-all')
+  @HttpCode(202)
+  completeAll(
+    @Param('todoListId', ParseIntPipe) todoListId: number,
+  ): Promise<CompleteAllJobResponse> {
+    return this.todoItemsService.enqueueCompleteAll(todoListId);
   }
 
   @Put('/:itemId')
