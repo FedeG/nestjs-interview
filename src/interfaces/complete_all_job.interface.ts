@@ -3,3 +3,12 @@ export interface CompleteAllJobResponse {
   todoListId: number;
   status: 'queued';
 }
+
+export interface CompleteAllJobPayload {
+  todoListId: number;
+}
+
+export interface CompleteAllJobResult {
+  todoListId: number;
+  completedCount: number;
+}
