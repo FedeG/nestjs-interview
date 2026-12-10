@@ -15,8 +15,12 @@ services:
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
       DB_DATABASE: nestjs_db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
     networks:
@@ -43,9 +47,28 @@ services:
     networks:
       - nestjs-network
 
+  redis:
+    # Redis 7 with append-only persistence so queued jobs survive container restarts.
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - nestjs-network
+
 networks:
   nestjs-network:
     driver: bridge
 
 volumes:
   postgres_data:
+  redis_data:
