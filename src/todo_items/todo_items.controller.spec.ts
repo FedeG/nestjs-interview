@@ -8,7 +8,7 @@ import { TodoItemsController } from './todo_items.controller';
 import { TodoItemsService } from './todo_items.service';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
-import { TODO_ITEMS_QUEUE } from './todo_items.queue';
+import { TODO_ITEMS_QUEUE, COMPLETE_ALL_JOB } from './todo_items.queue';
 
 describe('TodoItemsController', () => {
   let app: INestApplication;
@@ -261,7 +261,7 @@ describe('TodoItemsController', () => {
         status: 'queued',
       });
       expect(todoItemsQueueMock.add).toHaveBeenCalledTimes(1);
-      expect(todoItemsQueueMock.add).toHaveBeenCalledWith('complete-all', {
+      expect(todoItemsQueueMock.add).toHaveBeenCalledWith(COMPLETE_ALL_JOB, {
         todoListId: 7,
       });
       expect(todoItemRepositoryMock.update).not.toHaveBeenCalled();

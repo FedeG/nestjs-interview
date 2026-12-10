@@ -14,7 +14,7 @@ import { CompleteAllJobResponse } from '../interfaces/complete_all_job.interface
 import { TodoItem as TodoItemResponse } from '../interfaces/todo_item.interface';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
-import { TODO_ITEMS_QUEUE } from './todo_items.queue';
+import { TODO_ITEMS_QUEUE, COMPLETE_ALL_JOB } from './todo_items.queue';
 
 @Injectable()
 export class TodoItemsService {
@@ -97,7 +97,9 @@ export class TodoItemsService {
     let job: Job;
 
     try {
-      job = await this.todoItemsQueue.add('complete-all', { todoListId });
+      job = await this.todoItemsQueue.add(COMPLETE_ALL_JOB, {
+        todoListId,
+      });
     } catch {
       // Never leak Redis internals: the client only needs to know the queue
       // could not accept the job, so it can retry later.
