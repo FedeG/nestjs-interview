@@ -8,13 +8,17 @@ import { TodoItemsController } from './todo_items.controller';
 import { TodoItemsService } from './todo_items.service';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
-import { TODO_ITEMS_QUEUE, COMPLETE_ALL_JOB } from './todo_items.queue';
+import {
+  COMPLETE_ALL_JOB,
+  PENDING_COMPLETE_ALL_STATES,
+  TODO_ITEMS_QUEUE,
+} from './todo_items.queue';
 
 describe('TodoItemsController', () => {
   let app: INestApplication;
   let todoItemRepositoryMock: jest.Mocked<Record<string, jest.Mock>>;
   let todoListRepositoryMock: jest.Mocked<Record<string, jest.Mock>>;
-  let todoItemsQueueMock: { add: jest.Mock };
+  let todoItemsQueueMock: { add: jest.Mock; getJobs: jest.Mock };
 
   const itemsPath = (todoListId: number | string) =>
     `/api/todolists/${todoListId}/items`;
@@ -27,6 +31,7 @@ describe('TodoItemsController', () => {
       find: jest.fn(),
       findOne: jest.fn(),
       findOneBy: jest.fn(),
+      count: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
       delete: jest.fn(),
@@ -41,7 +46,9 @@ describe('TodoItemsController', () => {
     };
     todoItemsQueueMock = {
       add: jest.fn(),
+      getJobs: jest.fn().mockResolvedValue([]),
     };
+    todoItemRepositoryMock.count.mockResolvedValue(1);
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [TodoItemsController],
@@ -260,12 +267,58 @@ describe('TodoItemsController', () => {
         todoListId: 7,
         status: 'queued',
       });
+      expect(todoItemsQueueMock.getJobs).toHaveBeenCalledWith(
+        PENDING_COMPLETE_ALL_STATES,
+      );
+      expect(todoItemRepositoryMock.count).toHaveBeenCalledWith({
+        where: { list: { id: 7 }, isCompleted: false },
+      });
       expect(todoItemsQueueMock.add).toHaveBeenCalledTimes(1);
       expect(todoItemsQueueMock.add).toHaveBeenCalledWith(COMPLETE_ALL_JOB, {
         todoListId: 7,
       });
       expect(todoItemRepositoryMock.update).not.toHaveBeenCalled();
       expect(todoItemRepositoryMock.save).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 and does not enqueue when a complete-all job is already pending', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue({
+        id: 7,
+        name: 'Groceries',
+      });
+      todoItemsQueueMock.getJobs.mockResolvedValue([
+        { name: COMPLETE_ALL_JOB, data: { todoListId: 7 } },
+      ]);
+
+      const response = await request(httpServer())
+        .post(`${itemsPath(7)}/complete-all`)
+        .expect(409);
+
+      expect(response.body).toEqual({
+        message: 'A complete-all job for todo list 7 is already pending',
+        error: 'Conflict',
+        statusCode: 409,
+      });
+      expect(todoItemsQueueMock.add).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 and does not enqueue when the list has no incomplete items', async () => {
+      todoListRepositoryMock.findOneBy.mockResolvedValue({
+        id: 7,
+        name: 'Groceries',
+      });
+      todoItemRepositoryMock.count.mockResolvedValue(0);
+
+      const response = await request(httpServer())
+        .post(`${itemsPath(7)}/complete-all`)
+        .expect(409);
+
+      expect(response.body).toEqual({
+        message: 'Todo list 7 has no incomplete items to complete',
+        error: 'Conflict',
+        statusCode: 409,
+      });
+      expect(todoItemsQueueMock.add).not.toHaveBeenCalled();
     });
 
     it('returns 404 and does not enqueue when the list does not exist', async () => {

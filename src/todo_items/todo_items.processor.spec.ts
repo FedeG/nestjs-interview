@@ -61,8 +61,8 @@ describe('TodoItemsProcessor', () => {
     expect(queryBuilderMock.update).toHaveBeenCalledWith(TodoItem);
     expect(queryBuilderMock.set).toHaveBeenCalledWith({ isCompleted: true });
     expect(queryBuilderMock.where).toHaveBeenCalledWith(
-      '"listId" = :todoListId',
-      { todoListId: 7 },
+      '"listId" = :todoListId AND "isCompleted" = :isCompleted',
+      { todoListId: 7, isCompleted: false },
     );
   });
 

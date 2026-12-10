@@ -35,7 +35,10 @@ export class TodoItemsProcessor extends WorkerHost {
       .createQueryBuilder()
       .update(TodoItem)
       .set({ isCompleted: true })
-      .where('"listId" = :todoListId', { todoListId })
+      .where('"listId" = :todoListId AND "isCompleted" = :isCompleted', {
+        todoListId,
+        isCompleted: false,
+      })
       .execute();
 
     return { todoListId, completedCount: result.affected ?? 0 };

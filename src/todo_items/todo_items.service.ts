@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -10,11 +11,18 @@ import { Job, Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { CreateTodoItemDto } from './dtos/create-todo_item';
 import { ReplaceTodoItemDto } from './dtos/replace-todo_item';
-import { CompleteAllJobResponse } from '../interfaces/complete_all_job.interface';
+import {
+  CompleteAllJobPayload,
+  CompleteAllJobResponse,
+} from '../interfaces/complete_all_job.interface';
 import { TodoItem as TodoItemResponse } from '../interfaces/todo_item.interface';
 import { TodoItem } from './todo_item.entity';
 import { TodoList } from '../todo_lists/todo_list.entity';
-import { TODO_ITEMS_QUEUE, COMPLETE_ALL_JOB } from './todo_items.queue';
+import {
+  COMPLETE_ALL_JOB,
+  PENDING_COMPLETE_ALL_STATES,
+  TODO_ITEMS_QUEUE,
+} from './todo_items.queue';
 
 @Injectable()
 export class TodoItemsService {
@@ -93,6 +101,40 @@ export class TodoItemsService {
     // Verify the list before touching Redis so an unknown list stays a 404
     // instead of surfacing as a queue failure.
     await this.getListOrFail(todoListId);
+
+    let pendingJobs: Job[];
+    let incompleteCount: number;
+
+    try {
+      pendingJobs = await this.todoItemsQueue.getJobs(
+        PENDING_COMPLETE_ALL_STATES,
+      );
+      incompleteCount = await this.todoItemRepository.count({
+        where: { list: { id: todoListId }, isCompleted: false },
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        'Complete-all queue is unavailable',
+      );
+    }
+
+    const hasPendingJob = pendingJobs.some(
+      (pending) =>
+        pending.name === COMPLETE_ALL_JOB &&
+        (pending.data as CompleteAllJobPayload).todoListId === todoListId,
+    );
+
+    if (hasPendingJob) {
+      throw new ConflictException(
+        `A complete-all job for todo list ${todoListId} is already pending`,
+      );
+    }
+
+    if (incompleteCount === 0) {
+      throw new ConflictException(
+        `Todo list ${todoListId} has no incomplete items to complete`,
+      );
+    }
 
     let job: Job;
 
